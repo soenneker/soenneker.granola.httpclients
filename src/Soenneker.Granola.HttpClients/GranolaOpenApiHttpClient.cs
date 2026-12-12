@@ -14,6 +14,8 @@ namespace Soenneker.Granola.HttpClients;
 /// <inheritdoc cref="IGranolaOpenApiHttpClient" />
 public sealed class GranolaOpenApiHttpClient : IGranolaOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(GranolaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class GranolaOpenApiHttpClient : IGranolaOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(GranolaOpenApiHttpClient), (config: _config, baseUrl: _config["Granola:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Granola:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Granola:ApiKey");
             string authHeaderName = state.config["Granola:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class GranolaOpenApiHttpClient : IGranolaOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(GranolaOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(GranolaOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
