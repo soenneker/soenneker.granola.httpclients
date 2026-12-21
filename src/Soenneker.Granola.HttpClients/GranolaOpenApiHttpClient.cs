@@ -14,12 +14,17 @@ namespace Soenneker.Granola.HttpClients;
 /// <inheritdoc cref="IGranolaOpenApiHttpClient" />
 public sealed class GranolaOpenApiHttpClient : IGranolaOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(GranolaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(GranolaOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://public-api.granola.ai";
+    private static readonly Uri _prodBaseAddress = new("https://public-api.granola.ai");
 
     public GranolaOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class GranolaOpenApiHttpClient : IGranolaOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Granola:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Granola:ApiKey");
-            string authHeaderName = state.config["Granola:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Granola:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Granola:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Granola:ApiKey");
+            string authHeaderName = config["Granola:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Granola:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
